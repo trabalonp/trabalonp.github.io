@@ -68,6 +68,7 @@ const Catalog = (() => {
     } catch { return '' }
   }
   async function json(url, signal, ms=7000) {
+    signal?.throwIfAborted()
     const controller = new AbortController()
     const timer = setTimeout(()=>controller.abort(),ms)
     const stop = ()=>controller.abort()
@@ -107,15 +108,50 @@ const Catalog = (() => {
     }
     throw Error('No se pudo actualizar el directorio de radios.')
   }
-  async function tracks(query,signal,page=1) {
+  async function openverse(query,signal,page) {
     const params = new URLSearchParams({q:query,license:'cc0,pdm',category:'music',page_size:20,page})
     const data = await json('https://api.openverse.org/v1/audio/?'+params,signal,11000)
     return data.results.filter(t=>['cc0','pdm'].includes(t.license) && https(t.url) && !t.mature &&
       /^[a-f\d-]{36}$/i.test(t.id) && (!t.duration || t.duration>=30000)).map((t,i)=>({
-        id:'ov-'+t.id, kind:'song', name:t.title || 'Sin título', sub:t.creator || t.provider,
+        id:'ov-'+t.id, kind:'song', name:t.title || 'Sin título', sub:t.creator || t.provider || 'Openverse',
         urls:[https(t.url)], web:https(t.foreign_landing_url), license:t.license.toUpperCase(),
         art:genres.findIndex(g=>g[2]===query) < 0 ? i%9 : genres.findIndex(g=>g[2]===query)
       }))
   }
-  return {selection,picks,genres,fold,key,https,stations,tracks,cleanStations}
+  async function commons(query,signal,page) {
+    const term = query.replace(/[^\p{L}\p{N} ]/gu,' ').trim()
+    if (!term) return []
+    const params = new URLSearchParams({
+      action:'query',origin:'*',format:'json',formatversion:2,generator:'search',gsrnamespace:6,
+      gsrsearch:'filetype:audio incategory:"CC-Zero" '+term+' music',
+      gsrlimit:20,gsroffset:(page-1)*20,prop:'imageinfo',iiprop:'url|size|extmetadata',
+      iiextmetadatafilter:'LicenseShortName|Artist'
+    })
+    const data = await json('https://commons.wikimedia.org/w/api.php?'+params,signal,8500)
+    if (data.error) throw Error(data.error.code)
+    return (data.query?.pages||[]).flatMap((record,i)=>{
+      const info=record.imageinfo?.[0]
+      if (!info || info.size<550000 || info.size>40000000 || !https(info.url) ||
+        !/^CC0\b/i.test(info.extmetadata?.LicenseShortName?.value||'') ||
+        !/\.(ogg|oga|mp3|flac|m4a)$/i.test(info.url)) return []
+      const title=record.title.replace(/^File:/,'').replace(/\.\w+$/,'').split(' - ')
+      const artist=info.extmetadata?.Artist?.value?.replace(/<[^>]+>/g,'').trim()
+      return [{id:'wm-'+record.pageid,name:title.at(-1),sub:title.length>1?title[0]:artist?.slice(0,90)||'Wikimedia Commons',
+        kind:'song',license:'CC0',urls:[info.url],web:https(info.descriptionurl),art:i%9}]
+    })
+  }
+  async function tracks(query,signal,page=1) {
+    const results=await Promise.allSettled([openverse(query,signal,page),commons(query,signal,page)])
+    if (results.every(r=>r.status==='rejected')) throw Error('Catálogos no disponibles')
+    return [...new Map(results.flatMap(r=>r.value||[]).map(t=>[t.urls[0],t])).values()]
+  }
+  const mixes=[
+    {name:'Pulso electrónico',sub:'Electrónica y synth pop',query:'electronic',art:1,tracks:[1,6,0,3,2]},
+    {name:'Guitarras al frente',sub:'Rock alternativo',query:'rock',art:2,tracks:[2,7,1]},
+    {name:'Modo relax',sub:'Chill y ambient',query:'ambient',art:5,tracks:[5,9,10]},
+    {name:'Ritmo urbano',sub:'Hip hop y beats',query:'hip hop',art:4,tracks:[4,3,6]},
+    {name:'Piano de noche',sub:'Nocturnos y clásica',query:'piano',art:8,tracks:[8,9,10]},
+    {name:'Pop independiente',sub:'Pop y electrónica',query:'pop',art:0,tracks:[0,1,6,3]}
+  ]
+  return {selection,picks,genres,mixes,fold,key,https,stations,tracks,cleanStations}
 })()

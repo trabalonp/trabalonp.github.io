@@ -1,6 +1,6 @@
 'use strict'
 const $ = s=>document.querySelector(s)
-const {selection,picks,genres,fold,key,https} = Catalog
+const {selection,picks,genres,mixes,fold,key,https} = Catalog
 const media = $('#media'), dialog = $('#popup'), main = $('#main'), input = $('#query')
 const paths = {
   home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',
@@ -116,11 +116,11 @@ function libraryHTML() {
     ${collection('likes','heart','Tus me gusta',favorites.length===1?'1 guardado':favorites.length+' guardados','purple')}
     ${collection('history','history','Historial','Escuchados recientemente','blue')}
     ${collection('files','folder','Archivos locales','En este dispositivo','teal')}
-    <hr><div class="sideTitle">Tus playlists</div>
+    <hr><a href="#playlists" class="sideTitle">Tus playlists</a>
     ${Object.entries(lists).map(([k,l])=>collection('list/'+k,'note',l.name,l.items.length===1?'1 pista':l.items.length+' pistas','gray')).join('')}
     <button class="sideRow add" data-do="create"><span class="tile">${icon('plus')}</span>Crear playlist</button>
-    <hr><div class="sideTitle">Acceso rápido</div>
-    ${[0,1,2,5].map(i=>`<a class="sideRow" href="#genre/${i}"><span class="tile photo p${i}"></span>${textPair(genres[i][0],'Mix de radios')}</a>`).join('')}
+    <hr><a class="sideTitle" href="#playlists">Playlists destacadas</a>
+    ${mixes.slice(0,4).map((mix,i)=>`<a class="sideRow" href="#mix/${i}"><span class="tile photo p${mix.art}"></span>${textPair(mix.name,mix.sub)}</a>`).join('')}
     <div class="spacer"></div><button class="connect" data-do="devices">${icon('devices')} ${remote()?'Control remoto':'Conectar dispositivo'}</button>`
 }
 function hero() {
@@ -154,6 +154,8 @@ function rows(items,empty='No hay resultados.') {
     <button class="rowMain" data-do="start" data-id="${t.id}"><span class="index">${current.id===t.id&&active()?icon('pause'):index+1}</span>
     ${art(t)}${textPair(t.name,t.sub)}</button>
     <small>${t.kind==='radio'?esc(t.country)+' · Radio':esc(t.license||'Local')}</small>
+    ${view.startsWith('list/')?`<span class="move">${index?button('up','left','Subir pista',t.id):''}${index+1<items.length?button('down','right','Bajar pista',t.id):''}</span>`:
+      t.kind==='song'?button('addTo','plus','Añadir a playlist',t.id):''}
     ${likeButton(t)}${button('options','more','Opciones de '+t.name,t.id)}</div>`).join('')}</div>
     ${items.length>limit?'<button class="pill dark" data-do="more">Mostrar más</button>':''}`
 }
@@ -164,12 +166,50 @@ function services(q) {
   const term=encodeURIComponent(q)
   return `<div class="services">${link('https://music.youtube.com/search?q='+term,'YouTube Music')+link('https://www.youtube.com/results?search_query='+term,'YouTube')+link('https://open.spotify.com/search/'+term,'Spotify')}</div>`
 }
-function musicResults() {
+function musicResults(matches=[]) {
   const retry=`<button class="pill dark" data-do="retry">Reintentar</button>`
-  if (musicState==='loading') return '<p class="empty">Buscando en Openverse…</p>'
-  if (musicState==='error') return '<p class="empty">Openverse no responde o ha limitado las búsquedas.</p>'+retry
-  return rows(songs,'No hay pistas de dominio público o CC0 para esta búsqueda.')+
+  const combined=unique([...ids(matches),...ids(songs)]).map(get).filter(Boolean)
+  const result=combined.length?rows(combined):''
+  if (musicState==='loading') return result+'<p class="empty">Buscando más canciones…</p>'
+  if (musicState==='error') return result+'<p class="empty">Los catálogos en línea no responden.</p>'+retry
+  return (result||'<p class="empty">No hay canciones disponibles para esta búsqueda. Puedes importar tu copia desde el dispositivo o Google Drive.</p>')+
     (songs.length && musicState!=='end'?'<button class="pill dark" data-do="nextPage">Más canciones</button>':'')
+}
+function playlists(filter='',mine=true) {
+  const choices=mixes.map((mix,i)=>({...mix,route:'mix/'+i}))
+  if (mine) {
+    for (const [id,l] of Object.entries(lists)) {
+      choices.unshift({name:l.name,sub:l.items.length===1?'1 pista':l.items.length+' pistas',
+        route:'list/'+id,art:get(l.items[0])?.art??7})
+    }
+  }
+  const results=choices.filter(l=>matches(l,filter))
+  if (!results.length) return ''
+  return `<div class="cards all mixes">${results.map(l=>`<a class="card" href="#${l.route}">
+    <span class="art photo p${l.art}"><span class="mixStamp">${icon('queue')}</span></span>
+    ${textPair(l.name,l.sub)}</a>`).join('')}</div>`
+}
+function matches(t,q) {
+  const text=fold([t.name,t.sub,t.file?.name||''].join(' ')).replace(/[^\p{L}\p{N}]+/gu,' ')
+  return q.split(/[^\p{L}\p{N}]+/gu).every(term=>text.includes(term))
+}
+function mixItems(mix) {
+  const base=mix.tracks.map(i=>picks[i])
+  const seen=new Set(base.map(t=>t.urls[0]))
+  return [...base,...songs.filter(t=>!seen.has(t.urls[0]))]
+}
+function mixPage(mix) {
+  if (!mix) return '<h1>Playlist no disponible</h1>'
+  const items=mixItems(mix)
+  return `<div class="mixHero"><span class="art photo p${mix.art}"></span>
+    <div><small>PLAYLIST · RADIOSTREAM</small><h1>${esc(mix.name)}</h1><p>${mix.sub} · ${items.length} canciones</p></div></div>
+    <div class="actions"><button class="pill green" data-do="all">${icon('play')} Reproducir</button>
+      ${button('random','shuffle','Reproducir en aleatorio')}
+      <button class="pill dark" data-do="copyMix">${icon('plus')} Guardar playlist</button>
+    </div>${rows(items)}
+    ${musicState==='loading'?'<p>Buscando más canciones…</p>':''}
+    ${musicState==='error'?'<button class="pill dark" data-do="retry">Reintentar búsqueda en línea</button>':''}
+    ${musicState==='done'?'<button class="pill dark" data-do="nextPage">Más canciones</button>':''}`
 }
 function imported() { return [...library.values()].filter(t=>t.file) }
 function content() {
@@ -185,9 +225,12 @@ function content() {
     case 'library':return `<div class="libraryMobile">${libraryHTML()}</div>`
     case 'likes':return group('Tus me gusta',favorites.map(get).filter(Boolean),'Pulsa el corazón de una emisora o canción para guardarla aquí.')
     case 'history':return group('Historial',recent.map(get).filter(Boolean),'Aquí aparecerá lo último que escuches.',recent.length?'<button class="pill dark" data-do="clear">Borrar historial</button>':'')
-    case 'files':return group('Archivos locales',files,'Elige música o vídeos de tu dispositivo. Se mantienen abiertos durante esta sesión y no se suben a internet.',add)
+    case 'files':return group('Mi música y vídeos',files,'Añade canciones de tu dispositivo, una carpeta de música o archivos de Google Drive.',add)
+    case 'playlists':return `<div class="group"><h1>Playlists</h1><button class="pill white" data-do="create">${icon('plus')} Crear playlist</button></div>${playlists()}`
+    case 'mix':return mixPage(mixes[Number(param)])
     case 'videos':return group('Vídeos',files.filter(t=>t.kind==='video'),'Importa tus vídeos para reproducirlos aquí o busca un título para abrirlo en YouTube.',add)+services(input.value.trim()||'videoclips')
-    case 'list':return list?group(list.name,list.items.map(get).filter(Boolean),'Usa el menú de una canción o emisora para añadirla a esta playlist.',button('edit','more','Editar playlist',param)):'<h2>Playlist no disponible</h2>'
+    case 'list':return list?group(list.name,list.items.map(get).filter(Boolean),'Busca una canción y pulsa + para añadirla a esta playlist.',button('edit','more','Editar playlist',param))+
+      `<div class="actions"><button class="pill dark" data-do="search">${icon('search')} Buscar canciones</button></div>`:'<h2>Playlist no disponible</h2>'
     case 'queue':return group('Cola de reproducción',queue.map(get).filter(Boolean),'La cola está vacía.',queue.length>1?'<button class="pill dark" data-do="trim">Vaciar cola</button>':'')
     case 'genres':return head('Explora por género')+genreGrid(true)
     case 'picks':return group('Selección gratuita · CC0',picks)
@@ -202,33 +245,39 @@ function content() {
     case 'music':{
     const matched = genre ? all.filter(t=>new RegExp(genre[1]).test(fold(t.sub+' '+t.name))) : []
     const free = genre ? picks.filter(t=>t.art===Number(param)) : picks
-      return `<h1>${genre?genre[0]:'Música libre'}</h1>
+      return `<div class="group"><h1>${genre?genre[0]:'Música'}</h1>${add}</div>
+        ${genre?'':head('Playlists para ti','playlists')+playlists('',false)}
+        ${!genre&&files.length?head('Tu música','files')+cards(files.slice(0,6)):''}
         ${free.length?head('Selección gratuita · CC0','picks')+cards(free.slice(0,6)):''}
-        ${genre?'':head('Explora por género','genres')+genreGrid()}${matched.length?head('Radios de España')+cards(matched.slice(0,12),true):''}
-        ${head('Canciones · Openverse')}<p>Temas completos identificados como CC0 o de dominio público.</p>${musicResults()}`
+        ${head('Canciones')}<p>Música CC0 y de dominio público de Openverse y Wikimedia Commons.</p>${musicResults()}
+        ${genre?'':head('Explora por género','genres')+genreGrid()}${matched.length?head('Radios de España')+cards(matched.slice(0,12),true):''}`
     }
     case 'search':{
       const q=fold(input.value)
-      if (!q) return head('Explora por género')+genreGrid(true)
-      const found=unique([...(country==='ES'?stationIds:world),...extras,...ids(files)]).map(get).filter(t=>fold(t.name+' '+t.sub).includes(q))
-      const localPicks=picks.filter(t=>fold(t.name+' '+t.sub).includes(q))
-      return `<h1>Resultados para «${esc(input.value.trim())}»</h1>${services(input.value.trim())}
-        ${localPicks.length?head('Selección gratuita · CC0')+cards(localPicks,true):''}
-        ${head('Radios y archivos')}${rows(found,'Sin coincidencias en radios y archivos.')}
-        ${head('Música libre · Openverse')}${musicResults()}`
+      if (!q) return head('Playlists','playlists')+playlists()+head('Explora por género')+genreGrid(true)
+      const found=unique([...(country==='ES'?stationIds:world),...extras]).map(get).filter(t=>matches(t,q))
+      const own=unique([...ids(files),...ids(picks),...favorites,...recent,...Object.values(lists).flatMap(l=>l.items)])
+        .map(get).filter(t=>t&&t.kind!=='radio'&&(!local(t)||t.file)&&matches(t,q))
+      const collections=playlists(q)
+      return `<div class="group"><h1>Resultados para «${esc(input.value.trim())}»</h1>${add}</div>
+        ${head('Canciones')}${musicResults(own)}
+        ${collections?head('Playlists')+collections:''}
+        ${found.length?head('Radios')+rows(found):''}
+        ${head('Buscar en otros servicios')}${services(input.value.trim())}`
     }
     default:
       visible=all
-      return hero()+head('Radios populares en España','radios')+cards(selection.slice(0,6))+
+      return hero()+head('Playlists para ti','playlists')+playlists('',false)+
         (recent.length?head('Escuchado recientemente','history')+cards(recent.map(get).filter(Boolean).slice(0,6)):'')+
-        head('Canciones gratis','picks')+cards(picks.slice(0,6))+head('Explora por género','genres')+genreGrid()+head('Más emisoras','radios')+cards(selection.slice(6,12))
+        head('Radios populares en España','radios')+cards(selection.slice(0,6))+
+        head('Canciones gratis','picks')+cards(picks.slice(0,6))+head('Explora por género','genres')+genreGrid()
   }
 }
 
 function render() {
   $('#library').innerHTML=libraryHTML()
-  const route=view==='picks'?'music':view.split('/')[0]
-  const nav = {home:'Todo',music:'Música',radios:'Radios',videos:'Vídeos'}
+  const route=view==='picks'?'music':/^(mix|list)\//.test(view)?'playlists':view.split('/')[0]
+  const nav = {home:'Todo',music:'Música',playlists:'Playlists',radios:'Radios',videos:'Vídeos'}
   $('#tabs').innerHTML=Object.entries(nav).map(([id,title])=>`<a href="#${id}" class="${route===id?'chosen':''}">${title}</a>`).join('')
   $('#view').innerHTML=content()
   $('#mobile').querySelectorAll('button,a').forEach(el=>el.classList.toggle('active',el.hash==='#'+view||el.dataset.do===route))
@@ -259,6 +308,7 @@ function navigate() {
   request?.abort()
   clearTimeout(searchTimer)
   if (view==='music'||(view.startsWith('genre/')&&genres[i])) searchMusic(genres[i]?.[2]||'music')
+  if (view.startsWith('mix/')&&mixes[i]) searchMusic(mixes[i].query)
   if (view==='search') { input.focus(); scheduleSearch() }
   if (view==='radios' && directory==='idle') loadDirectory()
   render()
@@ -303,7 +353,10 @@ async function searchMusic(q,n=1) {
     if (musicCache.size>=10) musicCache.delete(musicCache.keys().next().value)
     musicCache.set(cacheKey,data)
     data.forEach(remember)
+    const activeMix=view.startsWith('mix/')&&mixes[Number(view.split('/')[1])]
+    const extend=activeMix && active() && ids(mixItems(activeMix)).join()===queue.join()
     songs=unique([...ids(songs),...ids(data)]).map(get)
+    if (extend) { queue=ids(mixItems(activeMix)); publish() }
     musicState=data.length?'done':'end'
     page=n
   } catch {
@@ -360,7 +413,7 @@ async function recoverStation(t,token) {
   } catch { /* Let the listener use the station website. */ }
   if (sequence===token) handleStatus('error')
 }
-let playStarted=0, lastPush=0
+let playStarted=0, lastPush=0, autoSkips=0
 function time(s) { return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0') }
 function range(el,value,max=100) {
   el.max=max || 1
@@ -433,15 +486,31 @@ function handleStatus(next) {
     playStarted=Date.now()
   } else if (next==='blocked') toast('El navegador necesita que pulses reproducir en este dispositivo.')
   else if (next==='error') {
+    if (autoSkips>0 && skipUnavailable(current)) return
     toast('No se pudo reproducir '+current.name+'. '+(current.web?'Abre su web desde el menú.':'Prueba otra pista.'))
   }
   if (wasActive!==active() || next==='error') render()
   else updatePlayer()
   if (['error','blocked','playing'].includes(next)) publish()
 }
-function play(t,offset=0) {
+function skipUnavailable(t) {
+  const index=queue.indexOf(t.id)
+  const next=queue.slice(index+1).map(get).find(track=>track&&(!local(track)||track.file))
+  if (!next || index<0) return false
+  toast('No está disponible «'+t.name+'». Pasamos a la siguiente pista.')
+  play(next,0,autoSkips-1)
+  return true
+}
+function play(t,offset=0,skips=0) {
   if (!t) return
-  if (local(t)&&!t.file) { toast('Vuelve a elegir el archivo en este dispositivo.'); $('#files').click(); return }
+  autoSkips=skips
+  if (local(t)&&!t.file) {
+    if (skips && skipUnavailable(t)) return
+    if (skips) pause()
+    else $('#files').click()
+    toast('Vuelve a elegir el archivo en este dispositivo.')
+    return
+  }
   sequence++
   retried=false
   if (local(t)) {
@@ -474,7 +543,7 @@ function advance(direction,ended=false) {
   if (ended && !shuffle && index>=queue.length-1) { position=0; pause(); return }
   let next=(index+direction+queue.length)%queue.length
   if (shuffle && direction>0 && queue.length>1) next=(index+1+Math.floor(Math.random()*(queue.length-1)))%queue.length
-  play(get(queue[next]))
+  play(get(queue[next]),0,ended?3:0)
 }
 function seek(value) {
   if (!duration) return
@@ -546,6 +615,7 @@ function options(t) {
     option('enqueue','queue','Añadir a la cola',t.id)+option('addTo','list','Añadir a playlist',t.id)+
     (view==='queue'&&current.id!==t.id?option('dequeue','close','Quitar de la cola',t.id):'')+
     (view.startsWith('list/')&&lists[listId]?.items.includes(t.id)?option('unlist','close','Quitar de esta playlist',t.id):'')+
+    (t.file?option('forget','close','Quitar de este navegador',t.id):'')+
     (t.web?link(t.web,t.kind==='radio'?'Web de la emisora':'Ver fuente y licencia'):''))
 }
 function listEditor(id=null,add=null) {
@@ -583,15 +653,61 @@ function favorite(t) {
   toast(remove?'Eliminado de Tus me gusta':'Guardado en Tus me gusta')
 }
 
-$('#files').onchange=e=>{
-  const batch=[...e.target.files]
-  for (const file of batch) {
-    const id='file-'+file.size+'-'+file.lastModified+'-'+[...file.name].reduce((n,c)=>(n*31+c.codePointAt(0))>>>0,0)
-    const kind=file.type.startsWith('video/')||/\.(mkv|mp4|mov|webm|avi)$/i.test(file.name)?'video':'song'
-    library.set(id,{id,name:file.name.replace(/\.\w+$/,''),kind,sub:'Archivo local',art:file.name.length%9,file})
+let importing=false, keepFiles=true
+function importMenu() {
+  if (importing) return toast('Ya hay una importación en curso.')
+  show('import','Añadir música',
+    option('choose','note','Elegir canciones o vídeos')+
+    ('webkitdirectory' in $('#folder')?option('folder','folder','Importar una carpeta'):'')+
+    option('drive','globe',user?'Elegir canciones de Google Drive':'Iniciar sesión para usar Drive')+
+    `<label class="saveFiles"><input type="checkbox" id="keepFiles" ${keepFiles?'checked':''}> Guardar una copia en este navegador</label>
+    <p>La copia ocupa espacio en este dispositivo y está disponible para quien use este perfil del navegador. Los archivos no se suben a Firebase.</p>`)
+  $('#keepFiles').onchange=e=>keepFiles=e.target.checked
+}
+async function importMusic(batch) {
+  if (!batch.length) return toast('No se encontraron archivos de música o vídeo.')
+  if (importing) return
+  importing=true
+  let errors=0,temporary=0
+  dialog.close()
+  try {
+    for (const [index,entry] of batch.entries()) {
+      if (index%10===0) toast('Importando '+(index+1)+' de '+batch.length+'…')
+      try {
+        const file=typeof entry==='function'?await entry():entry
+        const t=await MusicLibrary.describe(file)
+        if (keepFiles) {
+          try { await MusicLibrary.save(t) } catch { temporary++ }
+        }
+        library.set(t.id,t)
+      } catch { errors++ }
+    }
+    persist()
+    if (batch.length>errors) go('files')
+    toast('Importados: '+(batch.length-errors)+'.'+(temporary?' Solo en esta sesión: '+temporary+'.':'')+(errors?' Fallos: '+errors+'.':''))
+  } finally { importing=false }
+}
+for (const el of [$('#files'),$('#folder')]) {
+  el.onchange=()=>{
+    const batch=[...el.files].filter(MusicLibrary.supported)
+    el.value=''
+    if (batch.length) importMusic(batch)
+    else toast('No hay archivos compatibles en la selección.')
   }
-  e.target.value=''
-  if (batch.length) { dialog.close(); go('files') }
+}
+async function forget(id) {
+  try { await MusicLibrary.remove(id) } catch { toast('No se pudo acceder al almacenamiento local.') }
+  if (current.id===id) { pause(); current=selection[0]; position=duration=0 }
+  queue=queue.filter(k=>k!==id)
+  if (!queue.includes(current.id)) queue.unshift(current.id)
+  favorites=favorites.filter(k=>k!==id)
+  recent=recent.filter(k=>k!==id)
+  for (const l of Object.values(lists)) l.items=l.items.filter(k=>k!==id)
+  library.delete(id)
+  selected=null
+  persist()
+  dialog.close()
+  render()
 }
 
 function showDevices() {
@@ -692,9 +808,12 @@ function initCloud() {
       const next={}
       for (const [k,l] of Object.entries(value)) {
         if (!valid(k)||!k.startsWith('pl_')||!l?.name) continue
-        const localIds=lists[k]?.items.filter(id=>local(get(id)))||[]
+        const existing=lists[k]?.items||[]
         const shared=Array.isArray(l.items)?ids(l.items.map(remember).filter(Boolean)):[]
-        next[k]={name:String(l.name),items:unique([...shared,...localIds])}
+        // Preserve the positions of private files when Firebase echoes a playlist.
+        const items=[...shared]
+        existing.forEach((id,index)=>{if (local(get(id))) items.splice(index,0,id)})
+        next[k]={name:String(l.name),items:unique(items)}
       }
       lists=next
       persist()
@@ -736,7 +855,7 @@ document.addEventListener('click',async e=>{
     }
     case 'all': case 'random':
       queue=ids(visible);shuffle=action==='random'
-      play(visible[shuffle?Math.floor(Math.random()*queue.length):0]);break
+      play(visible[shuffle?Math.floor(Math.random()*queue.length):0],0,3);break
     case 'slide':slide=Number(id);render();break
     case 'browse':go('genres');break
     case 'search':go('search');break
@@ -768,7 +887,41 @@ document.addEventListener('click',async e=>{
         else await media.requestFullscreen()
       } catch { toast('Este navegador no permite la pantalla completa.') }
       break
-    case 'import':$('#files').click();break
+    case 'import':importMenu();break
+    case 'choose':$('#files').click();break
+    case 'folder':$('#folder').click();break
+    case 'drive':
+      dialog.close()
+      if (!user) {
+        await account()
+        if (user) importMenu()
+        break
+      }
+      try {
+        const files=await cloud.selectDrive()
+        if (files.length) await importMusic(files)
+      } catch {
+        toast('No se pudo acceder a Drive. Revisa los permisos de Google Drive y Google Picker.')
+      }
+      break
+    case 'forget':show('forget','¿Quitar este archivo?',`<p>Se quitará de la biblioteca y de tus playlists en este navegador. El archivo original se conserva.</p>`+option('confirmForget','close','Quitar '+t.name,id));break
+    case 'confirmForget':await forget(id);break
+    case 'copyMix':{
+      const mix=mixes[Number(listId)]
+      const k='pl_'+crypto.randomUUID()
+      lists[k]={name:mix.name,items:ids(mixItems(mix))}
+      saveList(k);go('list/'+k)
+      break
+    }
+    case 'up':case 'down':{
+      const items=lists[listId].items
+      const i=items.indexOf(id),j=i+(action==='up'?-1:1)
+      if (i>=0 && j>=0 && j<items.length) {
+        ;[items[i],items[j]]=[items[j],items[i]]
+        saveList(listId)
+      }
+      break
+    }
     case 'create':listEditor();break
     case 'createWith':listEditor(null,selected);break
     case 'edit':listEditor(id);break
@@ -808,4 +961,10 @@ document.addEventListener('keydown',e=>{
   if (e.key==='/') {e.preventDefault();input.focus()}
 })
 navigate()
+MusicLibrary.all().then(saved=>{
+  for (const t of saved) {
+    if (valid(t.id)&&local(t)&&t.file instanceof Blob) library.set(t.id,t)
+  }
+  if (saved.length) render()
+}).catch(()=>{keepFiles=false})
 if (read('signed',false)) initCloud().catch(()=>toast('Firebase no está disponible. Modo local activo.'))

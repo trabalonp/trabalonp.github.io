@@ -8,6 +8,7 @@
   <link rel="icon" href="radio/mark.svg">
   <link rel="stylesheet" href="radio/style.css">
   <script defer src="radio/catalog.js"></script>
+  <script defer src="radio/library.js"></script>
   <script defer src="radio/player.js"></script>
   <script defer src="radio/sync.js"></script>
   <script defer src="radio/app.js"></script>
@@ -19,7 +20,7 @@
       <a class="circle" href="#home" title="Inicio" aria-label="Inicio" data-icon="home"></a>
       <label id="searchbar">
         <span data-icon="search"></span>
-        <input id="query" type="search" placeholder="¿Qué quieres escuchar?" autocomplete="off" aria-label="Buscar música, emisoras y archivos">
+        <input id="query" type="search" placeholder="Busca canciones, artistas o playlists" autocomplete="off" aria-label="Buscar canciones, artistas, playlists y radios">
         <button type="button" data-do="browse" title="Explorar géneros" aria-label="Explorar géneros" data-icon="browse"></button>
       </label>
     </div>
@@ -65,6 +66,7 @@
     <a href="#queue"><span data-icon="queue"></span>Cola</a>
   </nav>
   <input id="files" type="file" accept="audio/*,video/*,.flac,.mkv,.m4a,.opus" hidden multiple>
+  <input id="folder" type="file" webkitdirectory multiple hidden>
   <dialog id="popup" aria-labelledby="modalTitle"></dialog>
   <div role="status" id="toast" hidden></div>
   <video id="media" preload="none" playsinline hidden></video>
