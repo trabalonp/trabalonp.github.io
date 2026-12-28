@@ -306,6 +306,30 @@ dialog .group .pair{flex:1;font-size:18px}
 .saveFiles{display:flex;align-items:center;gap:10px;margin-top:16px;font-weight:600}
 .saveFiles input{accent-color:var(--green);width:18px;height:18px}
 .saveFiles+p{font-size:13px}
+.recordArt{background:#393340;color:#dad2ed}
+.recordArt img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.recordRow{gap:7px}
+.recordRow .rowMain{padding-left:6px}
+.recordRow>small{font-variant-numeric:tabular-nums}
+.provider{display:flex;align-items:center;justify-content:center;gap:6px;margin:0 6px;border:1px solid #ffffff36;border-radius:20px;min-width:120px;height:32px;font-size:13px;color:#ddd}
+.provider:hover{background:#ffffff17;color:#fff}
+.provider svg,.sourceNote svg{width:15px;height:15px}
+.sourceNote{font-size:13px}
+.sourceNote svg{display:inline;vertical-align:-3px}
+.recordDetails{display:flex;align-items:center;gap:15px}
+.recordDetails .art{width:70px}
+.recordDetails+.services{gap:8px;margin:10px 0}
+.recordDetails+.services .out{margin:0}
+#findCopy{width:100%;border:1px solid #555;background:#333;padding:12px;border-radius:6px}
+#copies{max-height:38vh;overflow-y:auto}
+@media(max-width:760px){
+  .provider{min-width:30px;width:30px;margin:0;border:0}
+  .provider span{display:none}
+  .recordRow{gap:2px}
+  .recordRow .rowMain{padding:0}
+  .recordRow .move{min-width:0}
+  .recordRow .rowMain .pair small{font-size:12px}
+}
 .sideTitle:hover{color:white}
 @media(max-width:1100px){
   .mixes.all{grid-template-columns:repeat(3,minmax(0,1fr))}
