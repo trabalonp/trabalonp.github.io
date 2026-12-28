@@ -67,7 +67,7 @@ const MusicLibrary = (() => {
     }).catch(e=>{pickerScript=null;throw e})
     return pickerScript
   }
-  async function drivePicker(token,config) {
+  async function drivePicker(token,config,metadataOnly=false) {
     await loadPicker()
     const picker=window.google.picker
     const view=new picker.DocsView(picker.ViewId.DOCS)
@@ -85,7 +85,9 @@ const MusicLibrary = (() => {
         }).build()
       widget.setVisible(true)
     })
-    return docs.filter(d=>d.mimeType?.startsWith('audio/')).map(doc=>async()=>{
+    const audio=docs.filter(d=>d.mimeType?.startsWith('audio/'))
+    if (metadataOnly) return audio
+    return audio.map(doc=>async()=>{
       const headers={Authorization:'Bearer '+token}
       if (doc.resourceKey) headers['X-Goog-Drive-Resource-Keys']=doc.id+'/'+doc.resourceKey
       const response=await fetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(doc.id)+'?alt=media&supportsAllDrives=true',{headers})

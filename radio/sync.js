@@ -50,13 +50,16 @@ async function connectCloud(events) {
   return {
     id,name,write,
     login:()=>authSDK.signInWithPopup(auth,new authSDK.GoogleAuthProvider()),
-    async selectDrive() {
+    async authorize(source) {
       const provider = new authSDK.GoogleAuthProvider()
-      provider.addScope('https://www.googleapis.com/auth/drive.file')
+      provider.addScope('https://www.googleapis.com/auth/'+(source==='youtube'?'youtube.readonly':'drive.file'))
       const result = await authSDK.reauthenticateWithPopup(auth.currentUser,provider)
       const token = authSDK.GoogleAuthProvider.credentialFromResult(result)?.accessToken
-      if (!token) throw Error('Permiso de Drive no disponible.')
-      return MusicLibrary.drivePicker(token,firebaseConfig)
+      if (!token) throw Error('No se pudo obtener permiso para esta biblioteca.')
+      return token
+    },
+    async selectDrive() {
+      return MusicLibrary.drivePicker(await this.authorize('drive'),firebaseConfig)
     },
     logout:async()=>{ leave(); await authSDK.signOut(auth) }
   }

@@ -1,6 +1,7 @@
 // One decoder for local audio, video, on-demand audio and live streams.
-function createPlayer(media, onStatus, onEnd) {
-  let session = 0, timer, hls, objectURL, loadingHls
+function createPlayer(media, onStatus, onEnd, onProgress) {
+  const screen=createVideoScreen(onStatus,onEnd,onProgress)
+  let session = 0, timer, hls, objectURL, loadingHls, driveRequest
   function loadHls() {
     if (!loadingHls) {
       loadingHls = new Promise((resolve,reject)=>{
@@ -15,6 +16,9 @@ function createPlayer(media, onStatus, onEnd) {
   }
   function stop() {
     ++session
+    screen.stop()
+    driveRequest?.abort()
+    driveRequest=null
     clearTimeout(timer)
     media.onplaying = media.onerror = media.onended = media.onwaiting = media.onloadedmetadata = null
     hls?.destroy()
@@ -28,6 +32,20 @@ function createPlayer(media, onStatus, onEnd) {
   function play(item, position=0, attempt=0, forceHls=false) {
     stop()
     const active = session
+    if (item.source==='youtube') return screen.play(item.id,position)
+    if (item.source==='drive') {
+      const request=driveRequest=new AbortController()
+      onStatus('loading')
+      timer=setTimeout(()=>request.abort(),45000)
+      MySources.read(item.id,request.signal).then(file=>{
+        if (active===session) play({id:item.id,kind:'song',file},position)
+      }).catch(e=>{
+        if (active!==session) return
+        stop()
+        onStatus('error',e.name==='AbortError'?'Drive tarda demasiado en responder.':e.message)
+      })
+      return
+    }
     const live = item.kind === 'radio'
     const url = item.file ? (objectURL = URL.createObjectURL(item.file)) : item.urls?.[attempt]
     const playlist = /\.m3u8(?:[?#]|$)/i.test(url)
@@ -81,5 +99,5 @@ function createPlayer(media, onStatus, onEnd) {
       start()
     }
   }
-  return {play,stop}
+  return {play,stop,screen}
 }

@@ -11,6 +11,7 @@
   <script defer src="radio/records.js"></script>
   <script defer src="radio/recommendations.js"></script>
   <script defer src="radio/library.js"></script>
+  <script defer src="radio/sources.js"></script>
   <script defer src="radio/player.js"></script>
   <script defer src="radio/sync.js"></script>
   <script defer src="radio/app.js"></script>
@@ -33,6 +34,11 @@
   </header>
   <div class="layout">
     <aside id="library"></aside>
+    <section id="screen" hidden aria-label="Reproductor de YouTube">
+      <div class="screenTop"><b>Mis vídeos de YouTube</b><button data-do="closeScreen" data-icon="close" aria-label="Detener y cerrar vídeo"></button></div>
+      <div id="youtubeMount"></div>
+      <div id="screenInfo"></div>
+    </section>
     <main id="main">
       <nav id="tabs"></nav>
       <div id="view"></div>

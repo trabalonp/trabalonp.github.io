@@ -17,13 +17,13 @@ p,.empty{color:var(--muted);line-height:1.5;margin:12px 0}
 .icon{color:var(--muted);height:34px;width:34px;border-radius:50%}
 .icon:hover,.account .import:hover,#tools>*:hover,.connect:hover{color:white;transform:scale(1.05)}
 .icon:hover,.circle:hover{background:#ffffff15}
-.pill,select,.out{border-radius:100px;padding:0 21px;min-height:42px;font-size:14px;font-weight:700;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:9px}
+.pill,select{border-radius:100px;padding:0 21px;min-height:42px;font-size:14px;font-weight:700;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:9px}
 .white{color:#070707;background:white}
 .green{background:var(--green);color:#050505}
 .dark,select{background:#2b2b2b;border:0}
-.pill:hover,.hoverPlay:hover,.out:hover{transform:scale(1.035);filter:brightness(1.1)}
+.pill:hover,.hoverPlay:hover{transform:scale(1.035);filter:brightness(1.1)}
 .green svg,.pill svg{width:18px;height:18px}
-header,.layout,footer,.brand,.finder,#searchbar,.account,.libHead,.libHead a,.sideRow,.playing,#now,.heroActions,.sectionHead,.actions,.row,.rowMain,.group,.modalHead,.services,#tools,#controls,.bigControls,#progress,#live{display:flex;align-items:center}
+header,.layout,footer,.brand,.finder,#searchbar,.account,.libHead,.libHead a,.sideRow,.playing,#now,.heroActions,.sectionHead,.actions,.row,.rowMain,.group,.modalHead,#tools,#controls,.bigControls,#progress,#live{display:flex;align-items:center}
 header{padding:0 24px;display:grid;grid-template-columns:1fr minmax(360px, min(43%,600px)) 1fr;gap:16px}
 .brand{font-size:23px;font-weight:800;letter-spacing:-1.1px;gap:10px;width:fit-content}
 .finder{gap:10px}
@@ -143,9 +143,7 @@ main{flex:1;min-width:0;background:linear-gradient(180deg,#291d3e 0,#1f182c 220p
 .l-r3{background:#d41634}
 .ser{font-size:23cqw;letter-spacing:-2cqw}
 .group,.modalHead{justify-content:space-between;gap:12px;margin:6px 0 22px}
-.actions,.services{gap:12px;flex-wrap:wrap;margin:20px 0}
-.out{border:1px solid #ffffff50;font-size:13px;min-height:36px;padding:0 15px}
-.out svg{width:15px}
+.actions{gap:12px;flex-wrap:wrap;margin:20px 0}
 .row{border-radius:7px;padding:5px 10px;gap:10px}
 .rowMain{flex:1;min-width:0;text-align:left;justify-content:flex-start;gap:14px}
 .rowMain .art,.playing .art{width:46px;border-radius:5px}
@@ -179,7 +177,6 @@ dialog::backdrop{background:#000a}
 .modalHead h2{font-size:22px;overflow-wrap:anywhere}
 .option{width:100%;border-radius:6px;padding:13px 10px;text-align:left;justify-content:flex-start;gap:14px;overflow-wrap:anywhere}
 .option svg{width:20px}
-dialog .out{margin:10px 0}
 dialog form input{border:1px solid #606060;border-radius:6px;background:#333;padding:12px;width:100%}
 .bigArt{margin-bottom:20px;display:grid;place-items:center}
 .bigArt .art{max-width:min(36vh,100%)}
@@ -259,8 +256,6 @@ dialog .group .pair{flex:1;font-size:18px}
   .rowMain{gap:10px}
   .group{flex-wrap:wrap;gap:10px}
   .group h1{font-size:26px;max-width:100%}
-  .services{gap:6px}
-  .out{padding:0 11px;font-size:12px}
   .libraryMobile .libHead{margin:5px}
   .libraryMobile .libHead a{font-size:21px}
   footer{margin:4px 8px 0;padding:9px 12px;background:#282431;position:relative;border-radius:8px;gap:12px}
@@ -320,6 +315,7 @@ dialog .group .pair{flex:1;font-size:18px}
 .dailyCard .icon svg{width:17px}
 .dailyCard .icon:hover{color:#000;background:#53ed88}
 .searchModes,.tasteChoices{display:flex;flex-wrap:wrap;gap:8px}
+.searchActions{margin:0 0 12px}
 .searchModes .pill,.tasteChoices .pill{padding:0 16px;min-height:36px;font-size:14px}
 .tasteChoices .pill{cursor:pointer;background:#363636}
 .tasteChoices .pill:has(input:checked){background:var(--green);color:black}
@@ -344,11 +340,39 @@ dialog .group .pair{flex:1;font-size:18px}
 .provider:hover{background:#ffffff17;color:#fff}
 .provider svg,.sourceNote svg{width:15px;height:15px}
 .sourceNote{font-size:13px}
+.sourceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(345px,100%),1fr));gap:14px;margin:22px 0 34px}
+.sourceCard{display:flex;flex-direction:column;background:#ffffff0d;border-radius:12px;padding:20px}
+.sourceCard p{flex:1;margin:14px 0 20px}
+.sourceCard .pill{font-size:13px;padding:0 12px}
+.sourceTitle,.screenTop{display:flex;align-items:center;gap:14px}
+.sourceTitle .pair b{font-size:19px}
+.sourceTitle .tile{width:50px;height:50px}
+.layout:has(#screen:not([hidden])) aside{display:none}
+#screen{background:var(--panel);border-radius:10px;flex:0 0 clamp(356px,32vw,510px);min-width:0}
+.screenTop{justify-content:space-between;padding:10px 16px}
+.screenTop button{width:32px;height:32px}
+#youtubeMount{width:100%;aspect-ratio:16/9;min-height:200px;background:black}
+#youtubeMount iframe{display:block;width:100%;height:100%;border:0}
+#screenInfo{padding:18px}
+#screenInfo .pair b{font-size:19px;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:1000px) and (min-height:601px), (max-width:560px){
+  .layout:has(#screen:not([hidden])){flex-direction:column;gap:0}
+  #screen{flex:0 0 auto;width:min(100%,445px);align-self:center}
+  #screenInfo{display:none}
+  .screenTop{padding:2px 12px;font-size:13px}
+  .layout:has(#screen:not([hidden])) main{min-height:0}
+}
+@media(max-height:600px) and (min-width:561px){
+  #screen{flex-basis:42%}
+  #screenInfo{display:none}
+  #youtubeMount{max-height:calc(100dvh - 220px)}
+  .screenTop{padding:0 10px;font-size:12px}
+  body:has(#screen:not([hidden])){grid-template-rows:minmax(0,1fr) 72px}
+  body:has(#screen:not([hidden])) :is(header,#mobile){display:none}
+}
 .sourceNote svg{display:inline;vertical-align:-3px}
 .recordDetails{display:flex;align-items:center;gap:15px}
 .recordDetails .art{width:70px}
-.recordDetails+.services{gap:8px;margin:10px 0}
-.recordDetails+.services .out{margin:0}
 #findCopy{width:100%;border:1px solid #555;background:#333;padding:12px;border-radius:6px}
 #copies{max-height:38vh;overflow-y:auto}
 @media(max-width:760px){

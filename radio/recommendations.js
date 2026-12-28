@@ -12,7 +12,7 @@ const Recommendations=(()=>{
     return (n>>>0)/4294967296
   }
   function artist(t) {
-    if (!t || t.kind==='radio' || t.sub==='Archivo local') return ''
+    if (!t || t.kind==='radio' || ['Archivo local','Google Drive','Openverse','Wikimedia Commons'].includes(t.sub)) return ''
     return Catalog.fold(t.sub.split(' · ')[0])
   }
   function genre(t) {
@@ -67,13 +67,14 @@ const Recommendations=(()=>{
     const hidden=new Set(profile.hidden)
     const distinct=new Set()
     const choices=pool.filter(t=>{
-      if (hidden.has(t.id)||t.kind!=='song'||(!t.file&&!t.urls?.length)) return false
-      const id=t.file?t.id:t.urls[0]
+      if (hidden.has(t.id)||t.kind!=='song') return false
+      const id=t.file||t.source==='drive'?t.id:t.urls?.[0]
+      if (!id) return false
       if (distinct.has(id)) return false
       distinct.add(id)
       return true
     })
-    const rankedDaily=ranked(choices,t=>affinity(t)+familiarity(t)+(t.file?3:0)+random(t)*5)
+    const rankedDaily=ranked(choices,t=>affinity(t)+familiarity(t)+(t.file||t.source==='drive'?3:0)+random(t)*5)
     const daily=varied(rankedDaily,Math.min(25,Math.max(6,Math.ceil(choices.length*.58))))
     const familiar=ranked(choices.filter(t=>familiarity(t)>0),t=>familiarity(t)).slice(0,20)
     const unfamiliar=choices.filter(t=>!familiarity(t))
@@ -88,6 +89,21 @@ const Recommendations=(()=>{
       {key:'explore',name:'Descubrimientos',sub:reason?'Más de '+reason:'Canciones sin escuchar',art:preferred===5?1:5,items:discover},
       {key:'repeat',name:'Vuelve a escuchar',sub:'Tus favoritas y más escuchadas',art:preferred===3?2:3,items:familiar}
     ]
+    // Give regular listeners a rotating artist playlist when enough full tracks exist.
+    const byArtist=new Map()
+    for (const t of choices) {
+      const key=artist(t)
+      if (!key||!artists.has(key)) continue
+      if (!byArtist.has(key)) byArtist.set(key,[])
+      byArtist.get(key).push(t)
+    }
+    const candidates=[...byArtist.keys()].filter(a=>byArtist.get(a).length>=3)
+      .sort((a,b)=>artists.get(b)-artists.get(a))
+    if (candidates.length) {
+      const tracks=byArtist.get(candidates[profile.rotation%candidates.length])
+      const items=ranked(tracks,t=>random(t)*4+(liked.has(t.id)?2:0)).slice(0,25)
+      cards.push({key:'artist',name:'Mix de '+items[0].sub.split(' · ')[0],sub:'De tus artistas favoritos',art:items[0].art??4,items})
+    }
     return {cards:cards.filter(m=>m.items.length),top,preferred}
   }
   return {build,day,genre}
