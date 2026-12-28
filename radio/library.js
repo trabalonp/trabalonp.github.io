@@ -33,7 +33,7 @@ const MusicLibrary = (() => {
       const length=number(p+4,data[3]===4?128:256)
       p+=10
       if (!length || p+length>end) break
-      if (['TIT2','TPE1','TALB'].includes(field)) {
+      if (['TIT2','TPE1','TALB','TCON'].includes(field)) {
         const decoder=['windows-1252','utf-16','utf-16be','utf-8'][data[p]]
         if (decoder) result[field]=new TextDecoder(decoder).decode(data.subarray(p+1,p+length)).replace(/\0/g,' ').trim().slice(0,150)
       }
@@ -52,7 +52,8 @@ const MusicLibrary = (() => {
     const parts=base.split(/\s+[-–—]\s+/)
     const artist=fields.TPE1||(parts.length>1?parts[0]:'')
     const name=fields.TIT2||(parts.length>1?parts.slice(1).join(' - '):base)
-    return {id,name,kind,sub:[artist,fields.TALB].filter(Boolean).join(' · ')||'Archivo local',art:file.name.length%9,file}
+    const genre=Catalog.genres.findIndex(g=>new RegExp(g[1]).test(Catalog.fold(fields.TCON||'')))
+    return {id,name,kind,sub:[artist,fields.TALB].filter(Boolean).join(' · ')||'Archivo local',genre,art:genre>=0?genre:file.name.length%9,file}
   }
 
   function loadPicker() {

@@ -69,7 +69,7 @@ function remember(t) {
     const urls = t.urls.map(https).filter(Boolean).slice(0,4)
     if (urls.length) library.set(t.id,{id:t.id,kind:t.kind,name:String(t.name).slice(0,150),
       sub:String(t.sub).slice(0,100),urls,web:https(t.web),country:String(t.country||'').slice(0,2),
-      art:Number.isInteger(t.art)?t.art%9:0,license:String(t.license||'').slice(0,8)})
+      art:Number.isInteger(t.art)?t.art%9:0,genre:Number.isInteger(t.genre)?t.genre:-1,license:String(t.license||'').slice(0,8)})
   }
   return get(t.id)
 }
@@ -79,10 +79,28 @@ let current=selection[0], queue=ids(selection),status='paused',position=0,durati
 let view='', visible=[], groups=[], slide=0, limit=40, selected=null, modal='', lastVolume=75, directory='idle'
 let songs=[], musicState='',musicQuery='',request,searchTimer, page=1, extras=[]
 let recordResults=[],recordState='',recordRequest,recordLimit=8
+let searchMode='playable',personalCache,openMix,discoveryRequest,discoveryStatus='',lastAttempt=''
+let taste,discoveryIds=[],listenCounted=false
+const failedSongs=new Set()
 const recordCache=new Map()
 const fileLinks=read('record-files',{})
+const linkedRecords=read('linked-records',{})
+Object.values(linkedRecords).forEach(remember)
+function linkCopy(entry,file) {
+  if (file) {
+    fileLinks[entry.id]=file.id
+    linkedRecords[entry.id]=Records.record(entry)
+  } else {
+    delete fileLinks[entry.id]
+    delete linkedRecords[entry.id]
+  }
+  save('record-files',fileLinks)
+  save('linked-records',linkedRecords)
+  personalCache=null
+}
 let fileIndex=new Map()
 function updateFileIndex() {
+  personalCache=null
   fileIndex=new Map()
   for (const t of imported()) {
     if (t.kind!=='song') continue
@@ -92,6 +110,7 @@ function updateFileIndex() {
   }
 }
 function playable(t) {
+  if (local(t)&&!t.file) return null
   if (t?.kind!=='record') return t
   const manual=fileLinks[t.id]
   const match=get(manual??fileIndex.get(Records.key(t.name)+'|'+Records.key(t.sub)))
@@ -103,11 +122,17 @@ const remote = ()=>!!(user && connected && target && target!==cloud?.id && devic
 const active = ()=>['playing','loading','retry'].includes(status)
 const snapshot = list=>list.map(get).filter(Boolean).map(savedItem)
 function persist() {
-  const items = snapshot(unique([...favorites,...recent,...Object.values(lists).flatMap(l=>l.items)]))
-  save(scope(),{favorites,lists,recent,items})
+  personalCache=null
+  const items = snapshot(unique([...favorites,...recent,...Object.keys(taste.plays),...discoveryIds,...Object.values(lists).flatMap(l=>l.items)]))
+  save(scope(),{favorites,lists,recent,items,taste,discoveryIds})
 }
 function restore() {
+  discoveryRequest?.abort()
+  personalCache=openMix=null
+  discoveryStatus=lastAttempt=''
   const state = read(scope(),{})
+  taste={genres:[],plays:{},hidden:[],rotation:0,loaded:'',...state.taste}
+  discoveryIds=state.discoveryIds||[]
   state.items?.forEach(remember)
   favorites = state.favorites||[]
   lists = state.lists||{}
@@ -116,6 +141,91 @@ function restore() {
 restore()
 const last = get(recent[0])
 if (last && !local(last)) { current=last; queue=unique([last.id,...(last.kind==='radio'?stationIds:recent)]) }
+
+function personal() {
+  const today=Recommendations.day()
+  if (personalCache?.date===today) return personalCache
+  const signals=keys=>keys.map(get).filter(Boolean).map(t=>playable(t)||t)
+  const pool=playableQueue([...imported(),...signals([...favorites,...recent,...Object.keys(taste.plays),
+    ...Object.values(lists).flatMap(l=>l.items),...discoveryIds]),...picks])
+    .filter(t=>t.kind==='song'&&!failedSongs.has(t.id))
+  personalCache={date:today,...Recommendations.build({pool,likes:signals(favorites),history:signals(recent),profile:taste,dayKey:today})}
+  return personalCache
+}
+function currentMix(key) {
+  return personal().cards.find(m=>m.key===key)
+}
+async function discover(force=false) {
+  const {date,top}=personal()
+  const preferred=top.length?top[taste.rotation%Math.min(3,top.length)]:1
+  const tag=genres[preferred][2]
+  const stamp=date+'-'+tag+'-'+taste.rotation
+  if (!force && (stamp===taste.loaded||stamp===lastAttempt)) return
+  discoveryRequest?.abort()
+  const request=discoveryRequest=new AbortController()
+  lastAttempt=stamp
+  discoveryStatus='loading'
+  try {
+    // Only the genre is sent. Search terms, filenames and play counts stay out of this request.
+    const data=await Catalog.tracks(tag,request.signal,1+taste.rotation%3)
+    if (request.signal.aborted) return
+    data.forEach(remember)
+    discoveryIds=unique([...ids(data),...discoveryIds]).slice(0,70)
+    taste.loaded=stamp
+    persist()
+    discoveryStatus=data.length?'ready':'empty'
+  } catch {
+    if (request.signal.aborted) return
+    discoveryStatus='error'
+  }
+  // An open playlist and the active queue stay in their chosen order during playback.
+  if (view.startsWith('personal/')&&!active()) openMix=currentMix(view.split('/')[1])
+  if (['home','music','playlists'].includes(view)||view.startsWith('personal/')) render()
+}
+function countListen() {
+  if (listenCounted||current.kind!=='song'||remote()) return
+  listenCounted=true
+  const plays=taste.plays
+  const count=(plays[current.id]||0)+1
+  delete plays[current.id]
+  plays[current.id]=count
+  const keys=Object.keys(plays)
+  if (keys.length>150) delete plays[keys[0]]
+  persist()
+}
+function editTaste() {
+  show('taste','Personaliza tus mezclas',`<p>Elige estilos para tus recomendaciones. También cuentan tus favoritos, las emisoras que escuchas y las canciones que repites.</p>
+    <div class="tasteChoices">${genres.map(([name],i)=>`<label class="pill dark"><input type="checkbox" value="${i}" ${taste.genres.includes(i)?'checked':''}>${name}</label>`).join('')}</div>
+    <div class="actions"><button class="pill green" data-do="saveTaste">Actualizar mezclas</button>
+      ${taste.hidden.length?'<button class="pill dark" data-do="unhide">Restaurar ocultas</button>':''}</div>
+    <p class="sourceNote">El historial de escucha se guarda en este navegador.</p>`)
+}
+function personalSection() {
+  const {cards,top}=personal()
+  const started=top.length||recent.length||favorites.length
+  return `<section class="personal"><div class="sectionHead"><h2>Para ti</h2>
+    <button class="tasteButton" data-do="taste">${icon('heart')} Tus gustos</button></div>
+    ${!started?'<p>Elige tus estilos o empieza a escuchar para personalizar estas playlists.</p>':''}
+    <div class="dailyCards">${cards.map(m=>`<div class="dailyCard">
+      <a href="#personal/${m.key}"><span class="tile photo p${m.art}"></span>${textPair(m.name,m.sub)}</a>
+      ${button('playPersonal','play','Reproducir '+m.name,m.key)}</div>`).join('')}</div>
+    ${!cards.length?'<p>Importa música o restaura las canciones ocultas desde Tus gustos.</p>':''}</section>`
+}
+function personalPage(key) {
+  if (openMix?.key!==key) openMix=currentMix(key)
+  const mix=openMix
+  if (!mix) return `<h1>Para ti</h1><p>Todavía no hay suficientes canciones para esta lista.</p>${personalSection()}`
+  return `<div class="mixHero"><span class="art photo p${mix.art}"></span><div><small>PARA TI · RADIOSTREAM</small>
+    <h1>${esc(mix.name)}</h1><p>${esc(mix.sub)} · ${mix.items.length} canciones</p></div></div>
+    <div class="actions"><button class="pill green" data-do="all">${icon('play')} Reproducir</button>
+      ${button('random','shuffle','Reproducir en aleatorio')}
+      <button class="pill dark" data-do="savePersonal">${icon('plus')} Guardar copia</button>
+      <button class="pill dark" data-do="renew">Actualizar</button>
+      <button class="pill dark" data-do="taste">Tus gustos</button></div>
+    ${discoveryStatus==='loading'?'<p>Buscando más música de tus estilos…</p>':''}
+    ${discoveryStatus==='error'?'<p>Sin conexión con los catálogos. Se usa tu selección disponible.</p>':''}
+    ${rows(mix.items)}`
+}
 
 const logos = {
   los40:'<span class="forty"><i>LOS</i><em>4</em><strong>0</strong></span>',
@@ -143,8 +253,8 @@ function libraryHTML() {
     <hr><a href="#playlists" class="sideTitle">Tus playlists</a>
     ${Object.entries(lists).map(([k,l])=>collection('list/'+k,'note',l.name,l.items.length===1?'1 pista':l.items.length+' pistas','gray')).join('')}
     <button class="sideRow add" data-do="create"><span class="tile">${icon('plus')}</span>Crear playlist</button>
-    <hr><a class="sideTitle" href="#playlists">Playlists destacadas</a>
-    ${mixes.slice(0,4).map((mix,i)=>`<a class="sideRow" href="#mix/${i}"><span class="tile photo p${mix.art}"></span>${textPair(mix.name,mix.sub)}</a>`).join('')}
+    <hr><a class="sideTitle" href="#playlists">Para ti</a>
+    ${personal().cards.map(m=>`<a class="sideRow" href="#personal/${m.key}"><span class="tile photo p${m.art}"></span>${textPair(m.name,m.sub)}</a>`).join('')}
     <div class="spacer"></div><button class="connect" data-do="devices">${icon('devices')} ${remote()?'Control remoto':'Conectar dispositivo'}</button>`
 }
 function hero() {
@@ -175,9 +285,9 @@ function rows(items,empty='No hay resultados.') {
   visible=playableQueue(items)
   if (!items.length) return `<p class="empty">${esc(empty)}</p>`
   return `<div class="rows" data-group="${groups.push(visible)-1}">${items.slice(0,limit).map((t,index)=>t.kind==='record'?recordRow(t,index,items.length):`<div class="row ${current.id===t.id?'playingRow':''}">
-    <button class="rowMain" data-do="start" data-id="${t.id}"><span class="index">${current.id===t.id&&active()?icon('pause'):index+1}</span>
+    <button class="rowMain" data-do="start" data-id="${t.id}"><span class="index">${current.id===t.id&&active()?icon('pause'):t.kind==='song'?icon('play'):index+1}</span>
     ${art(t)}${textPair(t.name,t.sub)}</button>
-    <small>${t.kind==='radio'?esc(t.country)+' · Radio':esc(t.license||'Local')}</small>
+    <small>${failedSongs.has(t.id)?'No disponible':t.kind==='radio'?esc(t.country)+' · Radio':esc(t.license||'Local')}</small>
     ${view.startsWith('list/')?`<span class="move">${index?button('up','left','Subir pista',t.id):''}${index+1<items.length?button('down','right','Bajar pista',t.id):''}</span>`:
       t.kind==='song'?button('addTo','plus','Añadir a playlist',t.id):''}
     ${likeButton(t)}${button('options','more','Opciones de '+t.name,t.id)}</div>`).join('')}</div>
@@ -223,7 +333,7 @@ function services(q) {
 }
 function musicResults(matches=[]) {
   const retry=`<button class="pill dark" data-do="retry">Reintentar</button>`
-  const combined=unique([...ids(matches),...ids(songs)]).map(get).filter(Boolean)
+  const combined=unique([...ids(matches),...ids(songs)]).map(get).filter(t=>t&&!failedSongs.has(t.id))
   const result=combined.length?rows(combined):''
   if (musicState==='loading') return result+'<p class="empty">Buscando más canciones…</p>'
   if (musicState==='error') return result+'<p class="empty">Los catálogos en línea no responden.</p>'+retry
@@ -232,6 +342,7 @@ function musicResults(matches=[]) {
 }
 function playlists(filter='',mine=true) {
   const choices=mixes.map((mix,i)=>({...mix,route:'mix/'+i}))
+  if (filter) choices.unshift(...personal().cards.map(m=>({...m,route:'personal/'+m.key})))
   if (mine) {
     for (const [id,l] of Object.entries(lists)) {
       choices.unshift({name:l.name,sub:l.items.length===1?'1 pista':l.items.length+' pistas',
@@ -281,7 +392,8 @@ function content() {
     case 'likes':return group('Tus me gusta',favorites.map(get).filter(Boolean),'Pulsa el corazón de una emisora o canción para guardarla aquí.')
     case 'history':return group('Historial',recent.map(get).filter(Boolean),'Aquí aparecerá lo último que escuches.',recent.length?'<button class="pill dark" data-do="clear">Borrar historial</button>':'')
     case 'files':return group('Mi música y vídeos',files,'Añade canciones de tu dispositivo, una carpeta de música o archivos de Google Drive.',add)
-    case 'playlists':return `<div class="group"><h1>Playlists</h1><button class="pill white" data-do="create">${icon('plus')} Crear playlist</button></div>${playlists()}`
+    case 'playlists':return `<div class="group"><h1>Playlists</h1><button class="pill white" data-do="create">${icon('plus')} Crear playlist</button></div>${personalSection()}${head('Tu colección y selecciones por estilo')}${playlists()}`
+    case 'personal':return personalPage(param)
     case 'mix':return mixPage(mixes[Number(param)])
     case 'videos':return group('Vídeos',files.filter(t=>t.kind==='video'),'Importa tus vídeos para reproducirlos aquí o busca un título para abrirlo en YouTube.',add)+services(input.value.trim()||'videoclips')
     case 'list':return list?group(list.name,list.items.map(get).filter(Boolean),'Busca una canción y pulsa + para añadirla a esta playlist.',button('edit','more','Editar playlist',param))+
@@ -301,7 +413,7 @@ function content() {
     const matched = genre ? all.filter(t=>new RegExp(genre[1]).test(fold(t.sub+' '+t.name))) : []
     const free = genre ? picks.filter(t=>t.art===Number(param)) : picks
       return `<div class="group"><h1>${genre?genre[0]:'Música'}</h1>${add}</div>
-        ${genre?'':head('Playlists para ti','playlists')+playlists('',false)}
+        ${genre?'':personalSection()+head('Playlists por estilo','playlists')+playlists('',false)}
         ${!genre&&files.length?head('Tu música','files')+cards(files.slice(0,6)):''}
         ${free.length?head('Selección gratuita · CC0','picks')+cards(free.slice(0,6)):''}
         ${head('Canciones')}<p>Música CC0 y de dominio público de Openverse y Wikimedia Commons.</p>${musicResults()}
@@ -309,18 +421,20 @@ function content() {
     }
     case 'search':{
       const q=fold(input.value)
-      if (!q) return head('Playlists','playlists')+playlists()+head('Explora por género')+genreGrid(true)
+      if (!q) return personalSection()+head('Playlists','playlists')+playlists()+head('Explora por género')+genreGrid(true)
       const found=unique([...(country==='ES'?stationIds:world),...extras]).map(get).filter(t=>matches(t,q))
-      const own=unique([...ids(files),...ids(picks),...favorites,...recent,...Object.values(lists).flatMap(l=>l.items)])
-        .map(get).filter(t=>t&&t.kind!=='radio'&&t.kind!=='record'&&(!local(t)||t.file)&&matches(t,q))
+      const own=playableQueue(unique([...ids(files),...Object.keys(fileLinks),...ids(picks),...favorites,...recent,...discoveryIds,...Object.values(lists).flatMap(l=>l.items)])
+        .map(get).filter(t=>t&&t.kind!=='radio'&&matches(t,q)))
       const collections=playlists(q)
-      return `<div class="group"><h1>Resultados para «${esc(input.value.trim())}»</h1>${add}</div>
-        ${own.length?head('En tu biblioteca')+rows(own):''}
-        ${head('Catálogo internacional')}${recordSection()}
+      const top=`<div class="group"><h1>Resultados para «${esc(input.value.trim())}»</h1>${add}</div>
+        <div class="searchModes">${[['playable','Escuchar aquí'],['external','Catálogo externo']].map(([id,name])=>
+          `<button class="pill ${searchMode===id?'white':'dark'}" data-do="searchMode" data-id="${id}" aria-pressed="${searchMode===id}">${name}</button>`).join('')}</div>`
+      if (searchMode==='external') return top+head('Catálogo internacional')+
+        '<p>Son fichas y enlaces. Para escuchar una canción aquí, vincula tu archivo desde su menú.</p>'+recordSection()+services(input.value.trim())
+      return top+`${head('Canciones y archivos')}${musicResults(own)}
+        ${!own.length&&!songs.length&&musicState!=='loading'?'<button class="pill dark" data-do="searchMode" data-id="external">Ver fichas y enlaces oficiales</button>':''}
         ${collections?head('Playlists')+collections:''}
-        ${head('Música libre · Reproducir aquí')}${musicResults()}
-        ${found.length?head('Radios')+rows(found):''}
-        ${head('Buscar en otros servicios')}${services(input.value.trim())}`
+        ${found.length?head('Radios')+rows(found):''}`
     }
     case 'album':{
       if (recordState==='loading') return '<p>Consultando el álbum…</p>'
@@ -332,16 +446,16 @@ function content() {
     }
     default:
       visible=all
-      return hero()+head('Playlists para ti','playlists')+playlists('',false)+
+      return hero()+personalSection()+
         (recent.length?head('Escuchado recientemente','history')+cards(recent.map(get).filter(Boolean).slice(0,6)):'')+
         head('Radios populares en España','radios')+cards(selection.slice(0,6))+
-        head('Canciones gratis','picks')+cards(picks.slice(0,6))+head('Explora por género','genres')+genreGrid()
+        head('Canciones gratis','picks')+cards(picks.slice(0,6))+head('Playlists por estilo','playlists')+playlists('',false)+head('Explora por género','genres')+genreGrid()
   }
 }
 
 function render() {
   $('#library').innerHTML=libraryHTML()
-  const route=view==='picks'?'music':/^(mix|list)\//.test(view)?'playlists':view.split('/')[0]
+  const route=view==='picks'?'music':/^(mix|list|personal)\//.test(view)?'playlists':view.split('/')[0]
   const nav = {home:'Todo',music:'Música',playlists:'Playlists',radios:'Radios',videos:'Vídeos'}
   $('#tabs').innerHTML=Object.entries(nav).map(([id,title])=>`<a href="#${id}" class="${route===id?'chosen':''}">${title}</a>`).join('')
   $('#view').innerHTML=content()
@@ -354,8 +468,8 @@ function render() {
 // Keep metadata only for the current result set, library, queue and recent plays.
 function pruneCatalog() {
   if (library.size<450) return
-  const keep=new Set([current.id,selected?.id,...queue,...stationIds,...world,...extras,...ids(songs),...ids(recordResults),
-    ...ids(picks),...favorites,...recent,...Object.values(lists).flatMap(l=>l.items)])
+  const keep=new Set([current.id,selected?.id,...queue,...stationIds,...world,...extras,...ids(songs),...ids(recordResults),...discoveryIds,...Object.keys(taste.plays),
+    ...ids(picks),...Object.keys(fileLinks),...favorites,...recent,...Object.values(lists).flatMap(l=>l.items)])
   for (const [id,t] of library) if (!keep.has(id)&&!t.file) library.delete(id)
 }
 function go(route) {
@@ -363,6 +477,8 @@ function go(route) {
   else location.hash=route
 }
 function navigate() {
+  openMix=null
+  searchMode='playable'
   pruneCatalog()
   view=location.hash.slice(1)||'home'
   if (innerWidth>760 && view==='library') view='likes'
@@ -378,6 +494,7 @@ function navigate() {
   if (view.startsWith('mix/')&&mixes[i]) searchMusic(mixes[i].query)
   if (view==='search') { input.focus(); scheduleSearch() }
   if (view==='radios' && directory==='idle') loadDirectory()
+  if (['home','music','playlists'].includes(view)||view.startsWith('personal/')) discover()
   render()
 }
 window.addEventListener('hashchange',navigate)
@@ -396,8 +513,8 @@ function scheduleSearch() {
   render()
   if (!q) return
   searchTimer=setTimeout(async()=>{
-    findRecords(q)
-    searchMusic(q)
+    if (searchMode==='external' && (!recordRequest||recordRequest.signal.aborted)) findRecords(q)
+    searchMusic(Catalog.musicTerm(q))
     if (q.length<2) return
     try {
       const result=await Catalog.stations(country==='ALL'?'':country,q)
@@ -500,7 +617,7 @@ $('#main').addEventListener('change',e=>{
   if (e.target.id==='country') { country=e.target.value; loadDirectory() }
 })
 
-const player=createPlayer(media,handleStatus,()=>advance(1,true))
+const player=createPlayer(media,handleStatus,()=>{countListen();advance(1,true)})
 let sequence=0, retried=false
 async function recoverStation(t,token) {
   const previous=new Set(t.urls)
@@ -581,6 +698,7 @@ function handleStatus(next) {
   const wasActive=active()
   status=next
   if (next==='playing') {
+    if (failedSongs.delete(current.id)) personalCache=null
     if (!playStarted) {
       recent=unique([current.id,...recent]).slice(0,30)
       persist()
@@ -589,6 +707,10 @@ function handleStatus(next) {
     playStarted=Date.now()
   } else if (next==='blocked') toast('El navegador necesita que pulses reproducir en este dispositivo.')
   else if (next==='error') {
+    if (current.kind==='song' && !current.file) {
+      failedSongs.add(current.id)
+      personalCache=openMix=null
+    }
     if (autoSkips>0 && skipUnavailable(current)) return
     toast('No se pudo reproducir '+current.name+'. '+(current.web?'Abre su web desde el menú.':'Prueba otra pista.'))
   }
@@ -622,6 +744,7 @@ function play(t,offset=0,skips=0) {
     target=null
   }
   if (!local(t)&&user&&!remote()) target=cloud.id
+  if (!offset||t.id!==current.id) listenCounted=false
   current=t
   position=offset; duration=0; playStarted=0; status='loading'
   if (!queue.includes(t.id)) queue=unique([t.id,...queue])
@@ -660,6 +783,7 @@ media.addEventListener('timeupdate',()=>{
   if (remote() || !media.readyState || current.kind==='radio') return
   position=media.currentTime
   duration=Number.isFinite(media.duration)?media.duration:0
+  if (status==='playing'&&duration && position>=Math.min(20,duration/2)) countListen()
   progress()
   if (status==='playing' && Date.now()-lastPush>12000 && Object.keys(devices).length>1) publish()
 })
@@ -723,7 +847,7 @@ function options(t) {
       <div class="services">${source}${link('https://music.youtube.com/search?q='+encodeURIComponent(term),'Buscar en YouTube Music')}${link('https://open.spotify.com/search/'+encodeURIComponent(term),'Buscar en Spotify')}</div>`+
       (t.albumId?option('openAlbum','note','Ver álbum',t.albumId):'')+
       (file?option('localCopy','play','Reproducir mi archivo',file.id):'')+
-      option('attach','folder',file?'Cambiar archivo vinculado':'Vincular un archivo de mi biblioteca',t.id)+
+      option('attach','folder',file?'Cambiar archivo vinculado':'Vincular mi copia de la canción',t.id)+
       option('like','heart',favorites.includes(t.id)?'Quitar de Tus me gusta':'Añadir a Tus me gusta',t.id)+
       option('addTo','list','Añadir a playlist',t.id)+
       (view.startsWith('list/')&&lists[listId]?.items.includes(t.id)?option('unlist','close','Quitar de esta playlist',t.id):''))
@@ -731,6 +855,7 @@ function options(t) {
   show('options',t.name,
     option('like','heart',favorites.includes(t.id)?'Quitar de Tus me gusta':'Añadir a Tus me gusta',t.id)+
     option('enqueue','queue','Añadir a la cola',t.id)+option('addTo','list','Añadir a playlist',t.id)+
+    (t.kind==='song'?option('hideSong','close',taste.hidden.includes(t.id)?'Volver a recomendar':'No recomendar esta canción',t.id):'')+
     (view==='queue'&&current.id!==t.id?option('dequeue','close','Quitar de la cola',t.id):'')+
     (view.startsWith('list/')&&lists[listId]?.items.includes(t.id)?option('unlist','close','Quitar de esta playlist',t.id):'')+
     (t.file?option('forget','close','Quitar de este navegador',t.id):'')+
@@ -764,10 +889,12 @@ function chooseCopy(t) {
   }
   show('attach',t.name,`<p>Elige tu copia de la canción para reproducirla aquí. La asociación se guarda solo en este navegador.</p>
     <input id="findCopy" type="search" aria-label="Buscar en mis archivos" placeholder="Buscar en mis archivos">
-    <div id="copies"></div>`+
+    <div id="copies"></div>
+    <label class="saveFiles"><input type="checkbox" id="keepCopy" ${keepFiles?'checked':''}> Guardar el nuevo archivo en este navegador</label>`+
     (fileLinks[t.id]?option('unbind','close','Desvincular archivo',t.id):'')+
-    option('import','upload','Importar música'))
+    option('bindNew','upload','Elegir mi archivo y reproducir',t.id))
   $('#findCopy').oninput=e=>renderChoices(e.target.value)
+  $('#keepCopy').onchange=e=>keepFiles=e.target.checked
   renderChoices('')
 }
 function saveList(k) {
@@ -830,6 +957,24 @@ for (const el of [$('#files'),$('#folder')]) {
     else toast('No hay archivos compatibles en la selección.')
   }
 }
+$('#songCopy').onchange=async e=>{
+  const file=e.target.files[0],entry=selected
+  e.target.value=''
+  if (!file || entry?.kind!=='record') return
+  try {
+    const song=await MusicLibrary.describe(file)
+    if (song.kind!=='song'||!MusicLibrary.supported(file)) return toast('Selecciona un archivo de audio compatible.')
+    if (keepFiles) {
+      try { await MusicLibrary.save(song) } catch { toast('Sin espacio para guardar la copia. Disponible durante esta sesión.') }
+    }
+    library.set(song.id,song)
+    linkCopy(entry,song)
+    updateFileIndex()
+    dialog.close()
+    queue=[song.id]
+    play(song)
+  } catch { toast('No se pudo leer el archivo de audio.') }
+}
 async function forget(id) {
   try { await MusicLibrary.remove(id) } catch { toast('No se pudo acceder al almacenamiento local.') }
   if (current.id===id) { pause(); current=selection[0]; position=duration=0 }
@@ -839,8 +984,9 @@ async function forget(id) {
   recent=recent.filter(k=>k!==id)
   for (const l of Object.values(lists)) l.items=l.items.filter(k=>k!==id)
   library.delete(id)
-  for (const [k,v] of Object.entries(fileLinks)) if (v===id) delete fileLinks[k]
-  save('record-files',fileLinks)
+  delete taste.plays[id]
+  openMix=null
+  for (const [k,v] of Object.entries(fileLinks)) if (v===id) linkCopy({id:k},null)
   updateFileIndex()
   selected=null
   persist()
@@ -907,6 +1053,7 @@ function initCloud() {
       user=account; target=null; devices={}; connected=false
       save('signed',!!user)
       restore()
+      if (['home','music','playlists'].includes(view)||view.startsWith('personal/')) discover()
       if (leaving) {
         dialog.close()
         current=selection[0]
@@ -995,6 +1142,42 @@ document.addEventListener('click',async e=>{
       queue=ids(visible);shuffle=action==='random'
       play(visible[shuffle?Math.floor(Math.random()*queue.length):0],0,3);break
     case 'slide':slide=Number(id);render();break
+    case 'searchMode':
+      searchMode=id
+      if (id==='external'&&!recordResults.length) findRecords(input.value.trim())
+      else render()
+      break
+    case 'playPersonal':{
+      const mix=currentMix(id)
+      if (!mix) break
+      queue=ids(mix.items)
+      shuffle=repeat=false
+      play(mix.items[0],0,3)
+      break
+    }
+    case 'savePersonal':{
+      if (!openMix) break
+      const k='pl_'+crypto.randomUUID()
+      lists[k]={name:openMix.name+' · '+new Date().toLocaleDateString('es-ES'),items:ids(openMix.items)}
+      saveList(k);go('list/'+k)
+      break
+    }
+    case 'taste':editTaste();break
+    case 'unhide':
+      taste.hidden=[]
+      persist();openMix=null;dialog.close();render();break
+    case 'saveTaste':
+      taste.genres=[...dialog.querySelectorAll('input:checked')].map(el=>Number(el.value))
+      taste.rotation=0
+      persist();openMix=null;dialog.close();discover();render();break
+    case 'renew':
+      taste.rotation++
+      persist();openMix=null;discover(true);render();break
+    case 'hideSong':
+      taste.hidden=taste.hidden.includes(id)?taste.hidden.filter(k=>k!==id):[...taste.hidden,id]
+      persist();openMix=null;dialog.close();render()
+      toast(taste.hidden.includes(id)?'Se ha quitado de tus recomendaciones.':'Se ha vuelto a incluir en tus recomendaciones.')
+      break
     case 'browse':go('genres');break
     case 'search':go('search');break
     case 'more':limit+=40;render();break
@@ -1012,16 +1195,16 @@ document.addEventListener('click',async e=>{
       break
     }
     case 'attach':chooseCopy(t);break
+    case 'bindNew':selected=t;$('#songCopy').click();break
     case 'localCopy':dialog.close();queue=[t.id];play(t);break
     case 'bindFile':
       if (selected?.kind==='record'&&t.file) {
-        fileLinks[selected.id]=t.id
-        save('record-files',fileLinks)
+        linkCopy(selected,t)
         dialog.close();render();toast('Archivo vinculado en este navegador.')
       }
       break
     case 'unbind':
-      delete fileLinks[id];save('record-files',fileLinks)
+      linkCopy(t,null)
       dialog.close();render()
       break
     case 'refresh':loadDirectory();break
@@ -1035,7 +1218,7 @@ document.addEventListener('click',async e=>{
     case 'mute':updateVolume(Number($('#volume').value)?0:lastVolume);publish();break
     case 'like':if (modal==='options') dialog.close();favorite(t);break
     case 'options':options(t);break
-    case 'clear':recent=[];persist();render();break
+    case 'clear':recent=[];taste.plays={};persist();render();break
     case 'close':dialog.close();break
     case 'queue':dialog.close();go('queue');break
     case 'enqueue':
@@ -1125,6 +1308,12 @@ document.addEventListener('keydown',e=>{
   if (e.key==='/') {e.preventDefault();input.focus()}
 })
 navigate()
+document.addEventListener('visibilitychange',()=>{
+  if (!document.hidden && personalCache?.date!==Recommendations.day() && ['home','music','playlists'].includes(view)) {
+    discover()
+    render()
+  }
+})
 document.addEventListener('error',e=>{
   if (e.target.matches?.('.recordArt img')) e.target.remove()
 },true)

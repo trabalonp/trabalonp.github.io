@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="radio/style.css">
   <script defer src="radio/catalog.js"></script>
   <script defer src="radio/records.js"></script>
+  <script defer src="radio/recommendations.js"></script>
   <script defer src="radio/library.js"></script>
   <script defer src="radio/player.js"></script>
   <script defer src="radio/sync.js"></script>
@@ -67,6 +68,7 @@
     <a href="#queue"><span data-icon="queue"></span>Cola</a>
   </nav>
   <input id="files" type="file" accept="audio/*,video/*,.flac,.mkv,.m4a,.opus" hidden multiple>
+  <input id="songCopy" type="file" accept="audio/*,.flac,.m4a,.opus" hidden>
   <input id="folder" type="file" webkitdirectory multiple hidden>
   <dialog id="popup" aria-labelledby="modalTitle"></dialog>
   <div role="status" id="toast" hidden></div>

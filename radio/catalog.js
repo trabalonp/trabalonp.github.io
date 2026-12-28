@@ -108,13 +108,22 @@ const Catalog = (() => {
     }
     throw Error('No se pudo actualizar el directorio de radios.')
   }
+  function audioSources(sources) {
+    const formats={mp3:'audio/mpeg',flac:'audio/flac',ogg:'audio/ogg',oga:'audio/ogg',wav:'audio/wav',m4a:'audio/mp4',opus:'audio/ogg; codecs="opus"'}
+    const media=document.querySelector('#media')
+    return [...new Set(sources.map(https).filter(url=>{
+      if (!url) return false
+      const ext=new URL(url).pathname.split('.').pop().toLowerCase()
+      return !Object.hasOwn(formats,ext)||!media||!!media.canPlayType(formats[ext])
+    }))]
+  }
   async function openverse(query,signal,page) {
     const params = new URLSearchParams({q:query,license:'cc0,pdm',category:'music',page_size:20,page})
     const data = await json('https://api.openverse.org/v1/audio/?'+params,signal,11000)
     return data.results.filter(t=>['cc0','pdm'].includes(t.license) && https(t.url) && !t.mature &&
       /^[a-f\d-]{36}$/i.test(t.id) && (!t.duration || t.duration>=30000)).map((t,i)=>({
         id:'ov-'+t.id, kind:'song', name:t.title || 'Sin título', sub:t.creator || t.provider || 'Openverse',
-        urls:[https(t.url)], web:https(t.foreign_landing_url), license:t.license.toUpperCase(),
+        urls:audioSources([t.url,...(Array.isArray(t.alt_files)?t.alt_files.map(f=>f?.url):[])]).slice(0,3), web:https(t.foreign_landing_url), license:t.license.toUpperCase(),
         art:genres.findIndex(g=>g[2]===query) < 0 ? i%9 : genres.findIndex(g=>g[2]===query)
       }))
   }
@@ -143,7 +152,12 @@ const Catalog = (() => {
   async function tracks(query,signal,page=1) {
     const results=await Promise.allSettled([openverse(query,signal,page),commons(query,signal,page)])
     if (results.every(r=>r.status==='rejected')) throw Error('Catálogos no disponibles')
-    return [...new Map(results.flatMap(r=>r.value||[]).map(t=>[t.urls[0],t])).values()]
+    const genre=genres.findIndex(g=>g[2]===fold(query)||fold(g[0])===fold(query))
+    const tracks=results.flatMap(r=>r.value||[]).map(t=>({...t,genre,urls:audioSources(t.urls)})).filter(t=>t.urls.length)
+    return [...new Map(tracks.map(t=>[t.urls[0],t])).values()]
+  }
+  function musicTerm(query) {
+    return genres.find(g=>fold(g[0])===fold(query))?.[2]||query
   }
   const mixes=[
     {name:'Pulso electrónico',sub:'Electrónica y synth pop',query:'electronic',art:1,tracks:[1,6,0,3,2]},
@@ -153,5 +167,5 @@ const Catalog = (() => {
     {name:'Piano de noche',sub:'Nocturnos y clásica',query:'piano',art:8,tracks:[8,9,10]},
     {name:'Pop independiente',sub:'Pop y electrónica',query:'pop',art:0,tracks:[0,1,6,3]}
   ]
-  return {selection,picks,genres,mixes,fold,key,https,stations,tracks,cleanStations}
+  return {selection,picks,genres,mixes,fold,key,https,stations,tracks,cleanStations,musicTerm}
 })()
